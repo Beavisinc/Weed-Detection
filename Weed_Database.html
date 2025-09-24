@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Vizard.Agro — Реестр сорняков (макет)</title>
+  <style>
+    :root{--bg:#f6f7fb;--card:#fff;--accent:#2b8aef;--muted:#7a8592}
+    *{box-sizing:border-box;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial}
+    body{margin:0;background:var(--bg);color:#172434}
+    .app{max-width:1000px;margin:28px auto;padding:20px}
+    header{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    .btn{background:var(--accent);color:#fff;padding:8px 12px;border-radius:8px;border:none;cursor:pointer}
+    .btn.ghost{background:transparent;color:var(--accent);border:1px solid rgba(43,138,239,.18)}
+    .card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(23,36,52,.06)}
+    .toolbar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px}
+    .search{padding:8px 12px;border-radius:10px;border:1px solid #e6edf5;width:260px}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:12px 8px;text-align:left;border-bottom:1px solid #f1f5f9}
+    th{color:var(--muted);font-size:13px}
+    .list-row{cursor:pointer}
+    .list-row:hover{background:#fbfdff}
+    .small{font-size:13px;color:var(--muted)}
+    .modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:100;}
+    .modal-content{background:#fff;border-radius:12px;padding:20px;width:420px;max-width:90%}
+    .modal-content h2{margin-top:0}
+    .modal-content label{display:block;margin-top:10px;font-size:14px;font-weight:600}
+    .modal-content input,.modal-content textarea{width:100%;padding:8px 10px;border:1px solid #e6edf5;border-radius:8px;margin-top:4px}
+    .modal-content textarea{resize:vertical;min-height:70px}
+    .modal-content .preview{margin-top:10px;text-align:center}
+    .modal-content img{max-width:100%;border-radius:8px;margin-top:6px}
+    .modal-actions{margin-top:16px;display:flex;justify-content:flex-end;gap:8px}
+    @media(max-width:600px){.app{padding:12px}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Vizard.Agro — Реестр сорняков</h1>
+      <div class="controls">
+        <button id="addBtn" class="btn">Добавить сорняк</button>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="toolbar">
+        <input id="search" class="search" placeholder="Поиск по названию или описанию" />
+        <span class="small">Всего <strong id="count">0</strong> типов</span>
+      </div>
+      <table id="weedTable">
+        <thead>
+          <tr>
+            <th>Название</th>
+            <th>Описание</th>
+            <th>Пример</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="modal" class="modal" style="display:none">
+    <div class="modal-content">
+      <h2>Добавить новый тип сорняка</h2>
+      <label>Название
+        <input type="text" id="weedName" />
+      </label>
+      <label>Описание
+        <textarea id="weedDesc"></textarea>
+      </label>
+      <label>Изображение
+        <input type="file" id="weedImg" accept="image/*" />
+      </label>
+      <div class="preview" id="imgPreview"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="cancelBtn">Отмена</button>
+        <button class="btn" id="saveBtn">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const weeds = [
+      {id:1,name:'Амброзия',desc:'Инвазивный вид, сильно влияет на урожай.',img:null},
+      {id:2,name:'Осот полевой',desc:'Многолетний корневищный сорняк.',img:null},
+    ];
+
+    const tbody = document.querySelector('#weedTable tbody');
+    const countEl = document.getElementById('count');
+    const search = document.getElementById('search');
+    const addBtn = document.getElementById('addBtn');
+    const modal = document.getElementById('modal');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const weedName = document.getElementById('weedName');
+    const weedDesc = document.getElementById('weedDesc');
+    const weedImg = document.getElementById('weedImg');
+    const imgPreview = document.getElementById('imgPreview');
+
+    function renderList(filter=''){
+      tbody.innerHTML='';
+      const filtered = weeds.filter(w=>w.name.toLowerCase().includes(filter.toLowerCase())||w.desc.toLowerCase().includes(filter.toLowerCase()));
+      filtered.forEach(w=>{
+        const tr = document.createElement('tr');
+        tr.className='list-row';
+        tr.innerHTML = `
+          <td><strong>${w.name}</strong></td>
+          <td>${w.desc}</td>
+          <td>${w.img ? `<img src="${w.img}" style="width:60px;border-radius:6px">` : '<span class="small">Нет изображения</span>'}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+      countEl.textContent = filtered.length;
+    }
+
+    function openModal(){
+      weedName.value='';
+      weedDesc.value='';
+      weedImg.value='';
+      imgPreview.innerHTML='';
+      modal.style.display='flex';
+    }
+
+    function closeModal(){modal.style.display='none';}
+
+    addBtn.addEventListener('click',openModal);
+    cancelBtn.addEventListener('click',closeModal);
+
+    weedImg.addEventListener('change',()=>{
+      const file = weedImg.files[0];
+      if(file){
+        const reader = new FileReader();
+        reader.onload = e=>{imgPreview.innerHTML=`<img src="${e.target.result}">`;};
+        reader.readAsDataURL(file);
+      }
+    });
+
+    saveBtn.addEventListener('click',()=>{
+      if(!weedName.value.trim()){
+        alert('Введите название');
+        return;
+      }
+      const newWeed = {
+        id:Date.now(),
+        name:weedName.value.trim(),
+        desc:weedDesc.value.trim(),
+        img:imgPreview.querySelector('img')?.src || null
+      };
+      weeds.push(newWeed);
+      renderList(search.value);
+      closeModal();
+    });
+
+    search.addEventListener('input',()=>renderList(search.value));
+
+    renderList();
+  </script>
+</body>
+</html>

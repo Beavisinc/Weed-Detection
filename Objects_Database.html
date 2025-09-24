@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Vizard.Agro — Реестр объектов</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<style>
+/* Карусель */
+.carousel button.prev,
+.carousel button.next {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  background: rgba(0,0,0,0.4);
+  color: #fff; border: none;
+  cursor: pointer; font-size: 16px;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0; line-height: 1;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+  transition: background 0.2s, transform 0.2s;
+}
+.carousel button.prev { left: 8px; }
+.carousel button.next { right: 8px; }
+.carousel button.prev:hover,
+.carousel button.next:hover { background: rgba(0,0,0,0.6); transform: translateY(-50%) scale(1.1); }
+
+/* Стили для зума и панорамирования изображений */
+.image-container {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  border-radius: 8px;
+  cursor: grab;
+}
+.image-container.dragging {
+  cursor: grabbing;
+}
+.image-container img {
+  display: block;
+  width: 100%;
+}
+.image-container img.zooming {
+  transition: transform 0.2s ease;
+}
+.zoom-controls {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 5px;
+}
+.zoom-controls button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(0,0,0,0.4);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+}
+.zoom-controls button:hover {
+  background: rgba(0,0,0,0.6);
+}
+
+/* Общие стили */
+:root{--bg:#f6f7fb;--card:#fff;--accent:#2b8aef;--muted:#7a8592}
+*{box-sizing:border-box;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial}
+body{margin:0;background:var(--bg);color:#172434}
+.app{max-width:1200px;margin:28px auto;padding:20px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+h1{font-size:20px;margin:0}
+.controls{display:flex;gap:8px;align-items:center}
+.btn{background:var(--accent);color:#fff;padding:8px 12px;border-radius:8px;border:none;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid rgba(43,138,239,.18)}
+.card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(23,36,52,.06)}
+.toolbar{display:flex;gap:8px;align-items:center}
+.search{padding:8px 12px;border-radius:10px;border:1px solid #e6edf5;width:260px}
+.toggles{display:flex;border-radius:10px;overflow:hidden;border:1px solid #e6edf5}
+.toggle{padding:8px 12px;cursor:pointer;background:#fff;border:none}
+.toggle.active{background:var(--accent);color:#fff}
+.grid{display:grid;grid-template-columns:1fr 420px;gap:16px;margin-top:14px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:12px 8px;text-align:left;border-bottom:1px solid #f1f5f9}
+th{color:var(--muted);font-size:13px}
+.badge{display:inline-flex;padding:6px 8px;border-radius:999px;font-size:13px;align-items:center}
+.badge.green{background:#e6fbf0;color:#0b5e33}
+.badge.red{background:#fff2f2;color:#8a1f1f}
+.map{height:560px;border-radius:12px;background:linear-gradient(180deg,#e9f2ff,#f6fbff);display:flex;align-items:center;justify-content:center;color:var(--muted);overflow:hidden}
+.list-row{cursor:pointer}
+.list-row:hover{background:#fbfdff}
+.small{font-size:13px;color:var(--muted)}
+.modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:1000}
+.modal{background:#fff;padding:20px;border-radius:12px;max-width:800px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.modal-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.modal-header h2{margin:0;font-size:18px}
+.modal-header .close{cursor:pointer;font-size:22px;line-height:1}
+.inspect-row{cursor:pointer}
+.inspect-row:hover{background:#f6faff}
+/* SVG bar chart */
+.barchart text{font-size:12px;fill:#172434}
+.barchart .bar{fill:var(--accent);rx:4;ry:4;transition:all .3s}
+.barchart .bar:hover{fill:#176fd1}
+#leafletMap{width:100%;height:100%;border-radius:12px}
+.carousel img{display:block;width:100%;}
+@media (max-width:980px){.grid{grid-template-columns:1fr;}.map{height:340px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Vizard.Agro - Реестр объектов</h1>
+    <div class="controls">
+      <button class="btn">Добавить объект</button>
+      <button class="btn ghost">Импорт CSV</button>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="toolbar" style="justify-content:space-between">
+      <div style="display:flex;gap:10px;align-items:center">
+        <input id="search" class="search" placeholder="Поиск по названию или полю" />
+        <div class="toggles" role="tablist">
+          <button class="toggle" data-view="list">Список</button>
+          <button class="toggle active" data-view="map">Карта</button>
+        </div>
+      </div>
+      <div>
+        <span class="small">Показано <strong id="count">0</strong> объектов</span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <table id="objectsTable">
+          <thead>
+            <tr>
+              <th>Название</th>
+              <th>ДЗЗ</th>
+              <th>Инспекции</th>
+              <th>Последняя инспекция</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div>
+        <div id="mapArea" class="map"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+const objects = [
+  {
+    id: 1,
+    name: 'Урожай-01',
+    has_sat: true,
+    inspections: 3,
+    last: '2025-09-12',
+    coords: [56.0651391, 50.0428023],
+    inspect_data: [
+      {
+        id: 101,
+        date: '2025-09-12',
+        uav: true,
+        weeds: true,
+        images: [
+          { url: 'img/result_image0.jpg', detect: { Амброзия: 8, Осот: 4 } },
+          { url: 'img/result_image1.jpg', detect: { Щирица: 4, Осот: 3 } }
+        ]
+      },
+      {
+        id: 102,
+        date: '2025-08-20',
+        uav: true,
+        weeds: false,
+        images: [{ url: 'img/result_image3.jpg', detect: {} }]
+      },
+      {
+        id: 103,
+        date: '2025-07-01',
+        uav: false,
+        weeds: false,
+        images: []
+      }
+    ]
+  },
+  {
+    id: 2,
+    name: 'Поле Белое',
+    has_sat: false,
+    inspections: 0,
+    last: null,
+    coords: [56.067529201729606, 49.96892974008933],
+    inspect_data: []
+  },
+  {
+    id: 3,
+    name: 'Полевой участок A',
+    has_sat: true,
+    inspections: 1,
+    last: '2025-07-03',
+    coords: [56.0329658908237, 50.030246009402674],
+    inspect_data: [
+      {
+        id: 201,
+        date: '2025-07-03',
+        uav: true,
+        weeds: true,
+        images: [{ url: 'img/result_image6.jpg', detect: { Осот: 15, Пырей: 6 } }]
+      }
+    ]
+  },
+  {
+    id: 4,
+    name: 'Эксперимент',
+    has_sat: false,
+    inspections: 2,
+    last: '2025-06-10',
+    coords: [56.05396685682091, 50.1144604254107],
+    inspect_data: [
+      {
+        id: 301,
+        date: '2025-06-10',
+        uav: false,
+        weeds: false,
+        images: []
+      },
+      {
+        id: 302,
+        date: '2025-05-15',
+        uav: true,
+        weeds: true,
+        images: [
+          { url: 'img/cat4.jpg', detect: { Амброзия: 5 } },
+          { url: 'img/cat5.jpg', detect: { Амброзия: 3 } }
+        ]
+      }
+    ]
+  },
+];
+
+const tbody = document.querySelector('#objectsTable tbody');
+const countEl = document.getElementById('count');
+const search = document.getElementById('search');
+const toggles = document.querySelectorAll('.toggle');
+const mapArea = document.getElementById('mapArea');
+let leafletMap = null, markersLayer = null, mapInitialized = false;
+
+function renderList(filter = '') {
+  tbody.innerHTML = '';
+  const filtered = objects.filter(o => o.name.toLowerCase().includes(filter.toLowerCase()));
+  filtered.forEach(o => {
+    const tr = document.createElement('tr');
+    tr.className = 'list-row';
+    tr.innerHTML = `
+      <td><strong>${o.name}</strong><div class="small">Координаты: ${o.coords[0].toFixed(3)}, ${o.coords[1].toFixed(3)}</div></td>
+      <td>${o.has_sat ? '<span class="badge green">Есть</span>' : '<span class="badge red">Нет</span>'}</td>
+      <td>${o.inspections}</td>
+      <td>${o.last ? o.last : '—'}</td>
+    `;
+    tr.addEventListener('click', () => openCard(o));
+    tbody.appendChild(tr);
+  });
+  countEl.textContent = filtered.length;
+}
+
+function openCard(o) {
+  const card = document.createElement('div');
+  card.className = 'modal-overlay';
+  card.innerHTML = `
+    <div class="modal">
+      <div class="modal-header">
+        <h2>${o.name}</h2>
+        <span class="close">&times;</span>
+      </div>
+      <div class="small">ДЗЗ: ${o.has_sat ? 'есть' : 'отсутствует'}, Инспекций: ${o.inspections}</div>
+      <table style="margin-top:10px;width:100%;border-collapse:collapse">
+        <thead><tr><th>ID</th><th>Дата</th><th>БВС</th><th>Сорняки</th></tr></thead>
+        <tbody>
+          ${o.inspect_data.map(i => `
+            <tr class="inspect-row" data-inspect='${JSON.stringify(i)}'>
+              <td>${i.id}</td>
+              <td>${i.date}</td>
+              <td>${i.uav ? 'Да' : 'Нет'}</td>
+              <td>${i.weeds ? 'Да' : 'Нет'}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  document.body.appendChild(card);
+  card.querySelector('.close').onclick = () => card.remove();
+  card.querySelectorAll('.inspect-row').forEach(row => {
+    row.addEventListener('click', () => {
+      const data = JSON.parse(row.dataset.inspect);
+      card.remove();
+      openInspection(data);
+    });
+  });
+}
+
+function openInspection(data) {
+  const insp = document.createElement('div');
+  insp.className = 'modal-overlay';
+  // Храним масштаб, смещение и последнюю позицию курсора для каждого изображения
+  const scales = data.images ? data.images.map(() => 1) : []; // Начальный масштаб 1
+  const translates = data.images ? data.images.map(() => ({ x: 0, y: 0 })) : []; // Начальное смещение 0,0
+  const lastMousePos = data.images ? data.images.map(() => ({ x: 0, y: 0 })) : []; // Последняя позиция курсора
+  let imagesHTML = '';
+  if (data.images && data.images.length) {
+    if (data.images.length === 1) {
+      imagesHTML = `
+        <div style="margin-bottom:10px">
+          <div class="image-container">
+            <img src="${data.images[0].url}" style="transform: scale(1) translate(0px, 0px)" data-index="0"/>
+            <div class="zoom-controls">
+              <button class="zoom-in">+</button>
+              <button class="zoom-out">-</button>
+            </div>
+          </div>
+          ${renderBarChart(data.images[0].detect, 400, 200)}
+        </div>`;
+    } else {
+      imagesHTML = `
+        <div class="carousel" style="position:relative;overflow:hidden;border-radius:8px;margin-bottom:10px">
+          <div class="carousel-inner" style="display:flex;transition:transform 0.3s;">
+            ${data.images.map((img, index) => `
+              <div style="min-width:100%;margin-bottom:10px">
+                <div class="image-container">
+                  <img src="${img.url}" style="transform: scale(1) translate(0px, 0px)" data-index="${index}"/>
+                  <div class="zoom-controls">
+                    <button class="zoom-in">+</button>
+                    <button class="zoom-out">-</button>
+                  </div>
+                </div>
+                ${renderBarChart(img.detect, 400, 200)}
+              </div>`).join('')}
+          </div>
+          <button class="prev">&#10094;</button>
+          <button class="next">&#10095;</button>
+        </div>`;
+    }
+  } else {
+    imagesHTML = '<div class="small">Снимки отсутствуют</div>';
+  }
+  insp.innerHTML = `
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Инспекция #${data.id} (${data.date})</h2>
+        <span class="close">&times;</span>
+      </div>
+      ${imagesHTML}
+    </div>`;
+  document.body.appendChild(insp);
+  insp.querySelector('.close').onclick = () => insp.remove();
+
+  // Обработка зума и панорамирования
+  if (data.images && data.images.length) {
+    const imageContainers = insp.querySelectorAll('.image-container');
+    imageContainers.forEach(container => {
+      const img = container.querySelector('img');
+      const index = parseInt(img.dataset.index);
+      const zoomInBtn = container.querySelector('.zoom-in');
+      const zoomOutBtn = container.querySelector('.zoom-out');
+      let isDragging = false;
+      let lastX, lastY;
+
+      // Отслеживание позиции курсора
+      container.addEventListener('mousemove', (e) => {
+        const rect = img.getBoundingClientRect();
+        lastMousePos[index].x = e.clientX - rect.left;
+        lastMousePos[index].y = e.clientY - rect.top;
+      });
+
+      // Общая функция для зума
+      const performZoom = (newScale) => {
+        img.classList.add('zooming');
+        const oldScale = scales[index];
+        scales[index] = Math.min(Math.max(newScale, 0.5), 3); // Ограничение 0.5x–3x
+        if (scales[index] === oldScale) {
+          img.classList.remove('zooming');
+          return; // Ничего не делаем, если масштаб не изменился
+        }
+
+        // Вычисляем смещение, чтобы точка под курсором осталась на месте
+        const rect = img.getBoundingClientRect();
+        const containerRect = container.getBoundingClientRect();
+        const mouseX = lastMousePos[index].x;
+        const mouseY = lastMousePos[index].y;
+        const scaleRatio = oldScale / scales[index];
+        translates[index].x = (translates[index].x + mouseX / oldScale) * scaleRatio - mouseX / scales[index];
+        translates[index].y = (translates[index].y + mouseY / oldScale) * scaleRatio - mouseY / scales[index];
+
+        // Ограничиваем смещение
+        const maxX = (rect.width * scales[index] - containerRect.width) / 2 / scales[index];
+        const maxY = (rect.height * scales[index] - containerRect.height) / 2 / scales[index];
+        translates[index].x = Math.max(-maxX, Math.min(maxX, translates[index].x));
+        translates[index].y = Math.max(-maxY, Math.min(maxY, translates[index].y));
+
+        img.style.transform = `scale(${scales[index]}) translate(${translates[index].x}px, ${translates[index].y}px)`;
+        setTimeout(() => img.classList.remove('zooming'), 200);
+      };
+
+      // Зум по кнопкам
+      zoomInBtn.onclick = () => performZoom(scales[index] + 0.2);
+      zoomOutBtn.onclick = () => performZoom(scales[index] - 0.2);
+
+      // Зум по колесику мыши
+      container.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? -0.1 : 0.1;
+        performZoom(scales[index] + delta);
+      });
+
+      // Панорамирование
+      container.addEventListener('mousedown', (e) => {
+        if (scales[index] <= 1) return; // Панорамирование только при увеличении
+        isDragging = true;
+        container.classList.add('dragging');
+        lastX = e.clientX;
+        lastY = e.clientY;
+        e.preventDefault();
+      });
+
+      container.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const deltaX = e.clientX - lastX;
+        const deltaY = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+
+        // Обновляем смещение с учётом масштаба
+        translates[index].x += deltaX / scales[index];
+        translates[index].y += deltaY / scales[index];
+
+        // Ограничение перемещения
+        const imgRect = img.getBoundingClientRect();
+        const containerRect = container.getBoundingClientRect();
+        const maxX = (imgRect.width * scales[index] - containerRect.width) / 2 / scales[index];
+        const maxY = (imgRect.height * scales[index] - containerRect.height) / 2 / scales[index];
+        translates[index].x = Math.max(-maxX, Math.min(maxX, translates[index].x));
+        translates[index].y = Math.max(-maxY, Math.min(maxY, translates[index].y));
+
+        img.style.transform = `scale(${scales[index]}) translate(${translates[index].x}px, ${translates[index].y}px)`;
+      });
+
+      container.addEventListener('mouseup', () => {
+        isDragging = false;
+        container.classList.remove('dragging');
+      });
+
+      container.addEventListener('mouseleave', () => {
+        isDragging = false;
+        container.classList.remove('dragging');
+      });
+    });
+  }
+
+  // Логика карусели
+  if (data.images && data.images.length > 1) {
+    const carouselInner = insp.querySelector('.carousel-inner');
+    let index = 0, total = data.images.length;
+    const updateTransform = () => {
+      carouselInner.style.transform = `translateX(-${index * 100}%)`;
+    };
+    insp.querySelector('.prev').onclick = () => {
+      index = (index - 1 + total) % total;
+      updateTransform();
+    };
+    insp.querySelector('.next').onclick = () => {
+      index = (index + 1) % total;
+      updateTransform();
+    };
+  }
+}
+
+function renderBarChart(data, width, height) {
+  const entries = Object.entries(data);
+  if (entries.length === 0) return '<div class="small">Сорняки не обнаружены</div>';
+  const maxVal = Math.max(...entries.map(([_, v]) => v));
+  const barWidth = width / entries.length - 20;
+  const barMaxHeight = height - 40;
+  let bars = '';
+  entries.forEach(([label, val], i) => {
+    const h = maxVal === 0 ? 1 : (val / maxVal) * barMaxHeight;
+    const x = i * (barWidth + 20) + 30;
+    const y = height - h - 20;
+    bars += `<rect class="bar" x="${x}" y="${y}" width="${barWidth}" height="${h}"><title>${label}: ${val}</title></rect>
+           <text x="${x + barWidth / 2}" y="${height - 5}" text-anchor="middle">${label}</text>
+           <text x="${x + barWidth / 2}" y="${y - 5}" text-anchor="middle">${val}</text>`;
+  });
+  return `<svg class="barchart" width="${width}" height="${height}">
+    <line x1="20" y1="${height - 20}" x2="${width}" y2="${height - 20}" stroke="#ccc"/>
+    ${bars}
+  </svg>`;
+}
+
+// Инициализация списка и карты
+renderList();
+search.addEventListener('input', () => renderList(search.value));
+
+function initLeafletMap() {
+  if (mapInitialized) return;
+  mapArea.innerHTML = '<div id="leafletMap"></div>';
+  leafletMap = L.map('leafletMap', { zoomControl: true, attributionControl: false }).setView([56.065, 50.042], 11);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: '' }).addTo(leafletMap);
+  markersLayer = L.layerGroup().addTo(leafletMap);
+  renderMarkersOnMap();
+  mapInitialized = true;
+  setTimeout(() => { try { leafletMap.invalidateSize(); } catch (e) { } }, 200);
+}
+
+function renderMarkersOnMap() {
+  if (!markersLayer) return;
+  markersLayer.clearLayers();
+  objects.forEach(o => {
+    if (o.coords && o.coords.length === 2) {
+      const color = o.has_sat ? "#2ecc71" : "#e74c3c";
+      const marker = L.circleMarker(o.coords, { radius: 8, fillColor: color, color: "#fff", weight: 2, fillOpacity: 0.95 })
+        .bindPopup(`<b>${o.name}</b><br/>Инспекций: ${o.inspections}`);
+      marker.on('click', () => openCard(o));
+      markersLayer.addLayer(marker);
+    }
+  });
+}
+
+mapArea.style.display = 'block';
+initLeafletMap();
+setTimeout(() => { try { leafletMap.invalidateSize(); } catch (e) { } }, 250);
+
+toggles.forEach(btn => btn.addEventListener('click', () => {
+  toggles.forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const v = btn.dataset.view;
+  mapArea.style.display = (v === 'map') ? 'block' : 'none';
+  if (v === 'map') { initLeafletMap(); setTimeout(() => { try { leafletMap.invalidateSize(); } catch (e) { } }, 250); }
+}));
+</script>
+</body>
+</html>
